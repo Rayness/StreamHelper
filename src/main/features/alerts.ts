@@ -1,16 +1,19 @@
-import { renderAlert } from '@shared/alerts';
+import { donationSpeech, renderAlert, selectDonationTier, type AlertDraft, type DonationSpeechRequest } from '@shared/alerts';
 export { renderAlert, mediaUrl, sampleEvent } from '@shared/alerts';
-import type { RenderedAlert, StreamEvent } from '@shared/types';
-import type { AppContext } from '../core/context';
+import type { RenderedAlert, StreamEvent, TtsAudio } from '@shared/types';
+import { errorMessage, type AppContext } from '../core/context';
 import { buildSceneDocument, normalizeEventScene, normalizeSceneEvent, selectEventScene, type EventScene, type SceneEventData } from '@shared/eventStudio';
+
+type SynthesizeSpeech = (request: DonationSpeechRequest) => Promise<TtsAudio>;
 
 /**
  * One queue shared by every alert overlay, so two browser sources never show the same alert
  * out of sync and pause/skip work globally.
  */
 export class AlertQueue {
-  private queue: RenderedAlert[] = [];
+  private queue: AlertDraft[] = [];
   private current: RenderedAlert | null = null;
+  private disposed = false;
   private timer: NodeJS.Timeout | null = null;
   private history: StreamEvent[] = [];
   private displayUntil = 0;
@@ -22,6 +25,7 @@ export class AlertQueue {
     private ctx: AppContext,
     private show: (alert: RenderedAlert) => void,
     private skipShown: () => void,
+    private synthesizeSpeech?: SynthesizeSpeech,
   ) {
     let activeProfile = ctx.settings.get('activeProfileId');
     ctx.bus.on('event', (e) => {
@@ -47,10 +51,13 @@ export class AlertQueue {
 
   get activeAlert(): RenderedAlert | null {
     if (!this.current || this.displayUntil <= Date.now()) return null;
-    return { ...this.current, durationSec: Math.max(.1, (this.displayUntil - Date.now()) / 1000) };
+    // Restore the visual alert after reconnecting without restarting donation speech.
+    return { ...this.current, speech: undefined, durationSec: Math.max(.1, (this.displayUntil - Date.now()) / 1000) };
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.current = null;
     if (this.timer) clearTimeout(this.timer);
     if (this.gapTimer) clearTimeout(this.gapTimer);
     this.timer = this.gapTimer = null;
@@ -89,12 +96,18 @@ export class AlertQueue {
     const document = normalizeEventScene(value);
     const event = normalizeSceneEvent(sample, document);
     const scene = { document, event };
+    const settings = this.ctx.settings.get('alerts');
+    const amount = event.currency.toUpperCase() === this.ctx.settings.get('currency').toUpperCase() ? event.amount : null;
+    const variant = event.type === 'donation' ? selectDonationTier(settings, amount)?.variant ?? settings.types.donation : undefined;
+    const speech = variant && donationSpeech(variant, event.message);
     this.enqueueAlert({ id: event.id, type: event.type, title: document.name, message: event.message, userName: event.user,
-      durationSec: document.durationSec, sound: null, volume: document.volume, image: null, animation: 'fade', tts: false,
-      style: this.ctx.settings.get('alerts').style, scene, sceneHtml: buildSceneDocument(document, event, { mediaBaseUrl: this.ctx.state.current.overlayUrl }) });
+      durationSec: document.durationSec, sound: null, volume: variant?.volume ?? document.volume, image: null, animation: 'fade', tts: false,
+      donationSpeech: speech,
+      style: settings.style, scene, sceneHtml: buildSceneDocument(document, event, { mediaBaseUrl: this.ctx.state.current.overlayUrl }) });
   }
 
-  enqueueAlert(alert: RenderedAlert): void {
+  enqueueAlert(alert: AlertDraft): void {
+    if (this.disposed) return;
     this.queue.push(alert);
     this.sync();
     this.next();
@@ -128,8 +141,40 @@ export class AlertQueue {
 
   private next(): void {
     if (this.current || this.gapTimer || this.ctx.state.current.alerts.paused) return;
-    const alert = this.queue.shift();
-    if (!alert) return;
+    const draft = this.queue.shift();
+    if (!draft) return;
+    const { donationSpeech, ...alert } = draft;
+    this.current = alert;
+    this.displayUntil = 0;
+    if (donationSpeech && this.synthesizeSpeech) {
+      this.sync();
+      void this.prepareSpeech(alert, this.synthesizeSpeech, donationSpeech);
+    } else {
+      this.showAlert(alert);
+    }
+  }
+
+  private async prepareSpeech(alert: RenderedAlert, synthesize: SynthesizeSpeech, request: DonationSpeechRequest): Promise<void> {
+    let speech: TtsAudio;
+    try {
+      speech = await synthesize(request);
+    } catch (err) {
+      if (this.current !== alert) return;
+      console.warn('[alerts] donation speech', errorMessage(err));
+      this.ctx.toast('error', 'alerts.speechError');
+      this.showAlert(alert);
+      return;
+    }
+    if (this.current !== alert) return;
+    const leadInMs = alert.scene ? 0 : 1100;
+    const pauseAfterSpeechMs = 600;
+    const durationSec = Math.max(alert.durationSec, (leadInMs + speech.durationMs + pauseAfterSpeechMs) / 1000);
+    // Give custom sounds time to finish while reserving enough time for the whole message.
+    const delayMs = !alert.scene && alert.sound ? durationSec * 1000 - speech.durationMs - pauseAfterSpeechMs : leadInMs;
+    this.showAlert({ ...alert, durationSec, speech: { ...speech, delayMs } });
+  }
+
+  private showAlert(alert: RenderedAlert): void {
     this.current = alert;
     this.displayUntil = Date.now() + alert.durationSec * 1000;
     this.show(alert);

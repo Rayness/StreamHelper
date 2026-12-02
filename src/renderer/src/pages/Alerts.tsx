@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ALERT_TYPES, type AlertAnimation, type AlertType, type AlertVariant } from '@shared/types';
+import { ALERT_TYPES, type AlertAnimation, type AlertType, type AlertVariant, type DonationAlertVoice } from '@shared/types';
 import { uid } from '@shared/defaults';
 import { renderAlert, sampleEvent } from '@shared/alerts';
+import { TTS_VOICES } from '@shared/tts';
 import { EVENT_ICON } from '../components/EventFeed';
 import { Icon } from '../components/icons';
 import { MediaPicker } from '../components/MediaPicker';
@@ -27,6 +28,7 @@ export function Alerts() {
   const t = useT();
   const alerts = useApp((d) => d.settings!.alerts);
   const queue = useApp((d) => d.state!.alerts);
+  const systemVoices = useApp((d) => d.state!.tts.voices);
   const overlayUrl = useApp((d) => d.state!.overlayUrl);
   const currency = useApp((d) => d.settings!.currency);
   const lang = useApp((d) => d.settings!.language);
@@ -38,6 +40,10 @@ export function Alerts() {
   const [detailPreview, setDetailPreview] = useState(true);
   const tier = selected === 'donation' ? alerts.donationTiers?.find((item) => item.id === tierId) : undefined;
   const v = tier?.variant ?? alerts.types[selected];
+  const voice = v.ttsVoice ?? 'female';
+  const voiceOptions: { value: DonationAlertVoice; label: string }[] = TTS_VOICES.map(({ id }) => ({ value: id, label: t(`ttsVoice.${id}`) }));
+  for (const { name, lang } of systemVoices) voiceOptions.push({ value: `system:${name}`, label: `${name} (${lang})` });
+  if (!voiceOptions.some((option) => option.value === voice)) voiceOptions.push({ value: voice, label: t('alerts.ttsVoiceMissing', { name: voice.replace(/^system:/, '') }) });
   const style = tier?.style ?? alerts.style;
   const previewAlert = renderAlert(sampleEvent(selected, lang, currency, tier?.minAmount), {
     ...alerts, donationTiers: [], types: { ...alerts.types, [selected]: { ...v, enabled: true, minAmount: 0 } }, style,
@@ -118,6 +124,18 @@ export function Alerts() {
               <Field label={t('alerts.messageTpl')} wide>
                 <TextInput value={v.message} onChange={(message) => setVariant({ message })} />
               </Field>
+              {selected === 'donation' && (
+                <>
+                  <Field label={t('alerts.tts')} hint={t('alerts.donationTtsHint')} wide>
+                    <Toggle checked={v.tts} onChange={(tts) => setVariant({ tts })} />
+                  </Field>
+                  {v.tts && (
+                    <Field label={t('alerts.ttsVoice')} wide>
+                      <Select value={voice} onChange={(ttsVoice) => setVariant({ ttsVoice })} options={voiceOptions} />
+                    </Field>
+                  )}
+                </>
+              )}
               <Field label={t('alerts.duration')}>
                 <NumberInput value={v.durationSec} min={1} max={120} onChange={(durationSec) => setVariant({ durationSec })} />
               </Field>
@@ -143,9 +161,11 @@ export function Alerts() {
               <Field label={t('alerts.image')} hint={t('alerts.imageHint')} wide>
                 <MediaPicker kind="visual" value={v.image} onChange={(image) => setVariant({ image })} />
               </Field>
-              <Field label={t('alerts.tts')} hint={t('alerts.ttsHint')} wide>
-                <Toggle checked={v.tts} onChange={(tts) => setVariant({ tts })} />
-              </Field>
+              {selected !== 'donation' && (
+                <Field label={t('alerts.tts')} hint={t('alerts.ttsHint')} wide>
+                  <Toggle checked={v.tts} onChange={(tts) => setVariant({ tts })} />
+                </Field>
+              )}
             </div></details>
           </Card>
           </>}

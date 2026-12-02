@@ -23,7 +23,7 @@ export const TTS_VOICES: readonly TtsVoiceDef[] = [
   { id: 'lich', gender: 'male', rate: 0.75, pitch: 0, effect: 'echo', aliases: ['keltuzad', 'kelthuzad', 'lich', 'келтузад', 'кельтузад', 'лич'] },
 ];
 
-export const ttsVoice = (id: TtsVoiceId): TtsVoiceDef => TTS_VOICES.find((v) => v.id === id) ?? TTS_VOICES[0];
+export const ttsVoice = (id: string): TtsVoiceDef => TTS_VOICES.find((v) => v.id === id) ?? TTS_VOICES[0];
 
 /** Whether a chatter with these roles may have messages read. Every matching role counts. */
 export function ttsAllowed(roles: ChatRoles, allowed: TtsRoles): boolean {

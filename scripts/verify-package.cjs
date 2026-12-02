@@ -9,6 +9,7 @@ const root = resolve(__dirname,'..');
 const version = JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version;
 const output = join(root,'dist',version);
 const archive = join(output,'win-unpacked/resources/app.asar');
+const codeDirectories = ['main', 'preload', 'renderer'];
 const files = (dir) => readdirSync(dir,{ withFileTypes:true }).flatMap((entry) => entry.isDirectory()?files(join(dir,entry.name)):[join(dir,entry.name)]);
 const digest = (buffer) => createHash('sha256').update(buffer).digest('hex');
 const hashFile = async (path, algorithm, encoding) => { const hash=createHash(algorithm); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest(encoding); };
@@ -17,7 +18,7 @@ const hashFile = async (path, algorithm, encoding) => { const hash=createHash(al
   const packaged = JSON.parse(asar.extractFile(archive,'package.json').toString());
   assert.equal(packaged.version,version);
   let codeFiles=0,overlayFiles=0,browserExtensionFiles=0;
-  for (const file of files(join(root,'out'))) {
+  for (const file of codeDirectories.flatMap(dir => files(join(root,'out',dir)))) {
     const path=relative(root,file);
     assert.equal(digest(asar.extractFile(archive,path)),digest(readFileSync(file)),`Packaged code mismatch: ${path}`);
     codeFiles++;
@@ -33,6 +34,10 @@ const hashFile = async (path, algorithm, encoding) => { const hash=createHash(al
     browserExtensionFiles++;
   }
   const listing=asar.listPackage(archive).map(p=>p.replace(/^[/\\]/,''));
+  for (const path of listing) {
+    const [directory, child] = path.split(/[/\\]/);
+    if (directory === 'out' && child) assert(codeDirectories.includes(child), `Unexpected packaged file: ${path}`);
+  }
   assert(!listing.some(p=>p.endsWith('secrets.bin')),'Secrets must not be packaged');
   assert(listing.includes(join('src','main','winrt','generated','index.js')),'Windows media bindings missing');
   assert(listing.includes(join('node_modules','@microsoft','signalr','package.json')),'DonateX SignalR client missing');

@@ -315,6 +315,7 @@ export interface AlertVariant {
   image: string | null;
   animation: AlertAnimation;
   tts: boolean;
+  ttsVoice?: DonationAlertVoice;
 }
 
 export interface AlertStyle {
@@ -1632,6 +1633,7 @@ export interface CaptionsState {
 /** Built-in voices: a Windows voice of some gender with its own pitch, speed and sound effect. */
 export type TtsVoiceId = 'female' | 'male' | 'chipmunk' | 'giant' | 'robot' | 'radio' | 'fast' | 'lich';
 export type TtsEffect = 'none' | 'robot' | 'radio' | 'echo';
+export type DonationAlertVoice = TtsVoiceId | `system:${string}`;
 
 /** Who may have their messages read aloud. */
 export interface TtsRoles {
@@ -1704,13 +1706,16 @@ export interface TtsItem {
   at: number;
 }
 
-export interface TtsPlayback {
-  item: TtsItem;
+export interface TtsAudio {
   /** Audio URL path on the overlay server. */
   url: string;
   effect: TtsEffect;
-  volume: number;
   durationMs: number;
+}
+
+export interface TtsPlayback extends TtsAudio {
+  item: TtsItem;
+  volume: number;
 }
 
 export interface TtsState {
@@ -2061,6 +2066,7 @@ export interface RenderedAlert {
   image: string | null;
   animation: AlertAnimation;
   tts: boolean;
+  speech?: TtsAudio & { delayMs: number };
   style: AlertStyle;
   scene?: import('./eventStudio').ScenePlayback;
   sceneHtml?: string;

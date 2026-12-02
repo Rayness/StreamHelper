@@ -9,7 +9,9 @@ directories:
   buildResources: resources
   output: dist
 files:
-  - out/**
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
   - src/main/winrt/generated/**
   - package.json
 extraResources:

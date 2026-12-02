@@ -179,6 +179,7 @@ async function bootstrap(): Promise<void> {
     ctx,
     (alert) => overlay.broadcast('alerts', { type: 'alert', alert }),
     () => overlay.broadcast('alerts', { type: 'alertSkip' }),
+    (request) => tts.donationSpeech(request),
   );
   const sceneStudio = new SceneStudioService(ctx, alerts, (scene, event) => push('scene:preview', { scene, event }));
   void sceneStudio.start().catch((err) => console.warn('[scene-studio] MCP startup failed', err));

@@ -1,4 +1,5 @@
-import type { ChatMessage, OverlayMessage, StreamEvent, TtsItem, TtsPlayback, TtsSettings, TtsState, TtsSystemVoice, TtsVoiceId } from '@shared/types';
+import type { ChatMessage, OverlayMessage, StreamEvent, TtsAudio, TtsItem, TtsPlayback, TtsSettings, TtsState, TtsSystemVoice, TtsVoiceId } from '@shared/types';
+import type { DonationSpeechRequest } from '@shared/alerts';
 import { hasBlockedWord, hasProfanity, parseTtsMessage, parseVoiceCommand, pickSystemVoice, spokenName, textLang, ttsAllowed, ttsText, ttsVoice, voiceAlias, wavDurationMs } from '@shared/tts';
 import { matchesBannedWord } from '../bot/moderation';
 import { errorMessage, type AppContext } from '../core/context';
@@ -181,6 +182,18 @@ export class TtsService {
 
   private loadVoices(): Promise<TtsSystemVoice[]> {
     return this.systemVoices ?? this.refreshVoices();
+  }
+
+  /** Synthesize for the alerts overlay independently of the chat queue and its settings. */
+  async donationSpeech({ text, voice }: DonationSpeechRequest): Promise<TtsAudio> {
+    const def = ttsVoice(voice);
+    const voices = await this.loadVoices();
+    const exact = voice.startsWith('system:') ? voices.find((v) => v.name === voice.slice('system:'.length)) : undefined;
+    const sys = exact ?? pickSystemVoice(voices, def.gender, textLang(text), '');
+    const { url, wav } = await this.deps.speak({ text, voice: sys?.name ?? '', source: sys?.source ?? '', rate: def.rate, pitch: def.pitch });
+    const durationMs = wavDurationMs(wav);
+    if (!durationMs) throw new Error('Empty or invalid donation speech WAV');
+    return { url, durationMs, effect: def.effect };
   }
 
   private nextId(): string {

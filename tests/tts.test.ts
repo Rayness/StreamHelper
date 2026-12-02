@@ -170,6 +170,16 @@ describe('TtsService', () => {
     expect(job).toMatchObject({ voice: 'Microsoft Pavel', source: 'onecore', pitch: 0, text: 'привет' });
   });
 
+  it('synthesizes an explicitly selected donation voice with chat TTS off', async () => {
+    const { svc, speak, sent, done, state } = setup({ enabled: false, volume: 0, ratePercent: 200 });
+    const result = svc.donationSpeech({ text: 'Thank you!', voice: 'system:Microsoft Pavel' });
+    await done();
+    expect(speak).toHaveBeenCalledExactlyOnceWith({ text: 'Thank you!', voice: 'Microsoft Pavel', source: 'onecore', rate: 1, pitch: 1 });
+    await expect(result).resolves.toEqual({ url: '/tts/x.wav', effect: 'none', durationMs: 1000 });
+    expect(sent).toEqual([]);
+    expect(state.current.tts.queue).toEqual([]);
+  });
+
   it('applies the per-viewer cooldown but not to the streamer', async () => {
     const { bus, state } = setup({ cooldownSec: 60, queueMax: 10 });
     bus.emit('chat:message', chat('!!! раз', { vip: true }, 'v'));

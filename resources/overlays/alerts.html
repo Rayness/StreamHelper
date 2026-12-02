@@ -143,8 +143,10 @@
   <body>
     <div id="stage"></div>
     <script src="/overlay/assets/common.js"></script>
+    <script src="/overlay/assets/speech.js"></script>
     <script>
       const stage = document.getElementById('stage');
+      const speech = SH.createSpeechPlayer();
       let current = null;
       let audio = null;
       let exitTimer = null;
@@ -230,6 +232,7 @@
           current = frame;
           stage.appendChild(frame);
           scheduleFit();
+          if (a.speech) speech.play(a.speech, volumeOf(a));
           exitTimer = setTimeout(() => clear(true), Math.max(1,a.durationSec)*1000);
           return;
         }
@@ -289,16 +292,35 @@
 
         if (SH.preview) return;
 
+        const legacySpeech = a.type !== 'donation' && a.tts;
+        const playDonation = a.speech ? () => {
+          if (current !== position || speechTimer === null) return;
+          clearTimeout(speechTimer);
+          speechTimer = null;
+          if (audio) audio.pause();
+          speech.play(a.speech, volumeOf(a));
+        } : undefined;
+        if (playDonation) speechTimer = setTimeout(playDonation, a.speech.delayMs);
+
         if (a.sound) {
           audio = new Audio(a.sound);
-          audio.volume = clamp(a.volume, 1, 0, 1);
-          if (a.tts) audio.onended = () => speak(a.message, document.documentElement.lang);
-          audio.play().catch(() => {});
+          audio.volume = volumeOf(a);
+          if (playDonation) {
+            audio.onended = playDonation;
+            audio.onerror = playDonation;
+          } else if (legacySpeech) {
+            audio.onended = () => speak(a.message, document.documentElement.lang);
+          }
+          void audio.play().catch(() => playDonation?.());
         } else {
-          chime(a.volume);
-          if (a.tts) speechTimer = setTimeout(() => speak(a.message, document.documentElement.lang), 900);
+          if (a.volume > 0) chime(a.volume);
+          if (legacySpeech) speechTimer = setTimeout(() => speak(a.message, document.documentElement.lang), 900);
         }
         exitTimer = setTimeout(() => clear(false), Math.max(1, a.durationSec) * 1000);
+      }
+
+      function volumeOf(alert) {
+        return Math.max(0, Math.min(1, Number(alert.volume) || 0));
       }
 
       function clear(immediate) {
@@ -306,8 +328,10 @@
         speechTimer = null;
         if (exitTimer) clearTimeout(exitTimer);
         exitTimer = null;
+        speech.stop();
         if (audio) {
           audio.onended = null;
+          audio.onerror = null;
           audio.pause();
           audio = null;
         }
